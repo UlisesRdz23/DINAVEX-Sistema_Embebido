@@ -1,7 +1,7 @@
-DINAVEX – Sistema embebido
+# DINAVEX – Sistema embebido
 Repositorio del código final del sistema embebido del robot autoequilibrado DINAVEX, desarrollado como proyecto integrador de Mecatrónica en la Facultad de Ingeniería de la Universidad Autónoma de San Luis Potosí (UASLP).
 
-Descripción:
+## Descripción:
 
 El sistema embebido está basado en un microcontrolador STM32F446RE y se encarga de ejecutar las tareas de adquisición de información y control necesarias para la estabilización del robot.
 
@@ -11,7 +11,8 @@ El programa desarrollado contempla las siguientes funciones:
 - Ejecución del algoritmo de control de estabilización.
 - Envío de las señales de control a los controladores de los motores.
 - Transmisión de datos hacia la Raspberry Pi para su visualización en la interfaz del sistema.
-Hardware principal
+  
+## Hardware principal
 - Tarjeta de desarrollo STM32 Nucleo-64 con microcontrolador STM32F446RE.
 - Unidad de medición inercial MPU-6050 (módulo GY-521).
 - Motores BLDC y sus controladores.
