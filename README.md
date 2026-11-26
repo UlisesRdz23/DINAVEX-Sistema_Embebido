@@ -1,50 +1,84 @@
 # DINAVEX – Sistema embebido
-Repositorio del código final del sistema embebido del robot autoequilibrado DINAVEX, desarrollado como proyecto integrador de Mecatrónica en la Facultad de Ingeniería de la Universidad Autónoma de San Luis Potosí (UASLP).
 
-## Descripción:
+Código del sistema embebido del robot autoequilibrado **DINAVEX**, desarrollado como proyecto integrador de Ingeniería Mecatrónica en la Facultad de Ingeniería de la Universidad Autónoma de San Luis Potosí (UASLP).
 
-El sistema embebido está basado en un microcontrolador STM32F446RE y se encarga de ejecutar las tareas de adquisición de información y control necesarias para la estabilización del robot.
+## Descripción
 
-El programa desarrollado contempla las siguientes funciones:
-- Adquisición y procesamiento de datos de la unidad de medición inercial (IMU).
-- Lectura de la velocidad de las ruedas.
-- Ejecución del algoritmo de control de estabilización.
-- Envío de las señales de control a los controladores de los motores.
-- Transmisión de datos hacia la Raspberry Pi para su visualización en la interfaz del sistema.
-  
+El sistema embebido está basado en un microcontrolador **STM32F446RE** y se encarga de la adquisición de datos y del control necesario para mantener al robot en equilibrio.
+
+Funciones principales:
+
+- Lectura de la IMU MPU-6050 por I²C y estimación del ángulo de inclinación con un **filtro de Kalman**.
+- Control de equilibrio **PD** (ángulo) y control de velocidad **PI** con anti-windup.
+- Comunicación **Modbus-RTU por RS-485** con los drivers de los motores: lectura de velocidad y escritura de la corriente objetivo (modo par).
+- Comunicación con la Raspberry Pi en formato **JSON**: recepción de comandos y envío de telemetría por DMA.
+- Funciones de seguridad: paro, corte de motores por caída, detección de falla de drivers y watchdog.
+
 ## Hardware principal
-- Tarjeta de desarrollo STM32 Nucleo-64 con microcontrolador STM32F446RE.
-- Unidad de medición inercial MPU-6050 (módulo GY-521).
-- Motores BLDC y sus controladores.
-- Raspberry Pi 400 para recepción y visualización de datos.
-  
-Entorno de desarrollo
-El proyecto fue desarrollado en STM32CubeIDE, utilizando el lenguaje C.
 
-Estructura del repositorio
+| Componente | Uso |
+|---|---|
+| STM32 Nucleo-64 (STM32F446RE) | Controlador principal |
+| MPU-6050 (módulo GY-521) | Medición de inclinación y velocidad angular |
+| 2 motores BLDC con drivers ZLAC8015 | Actuadores, controlados por RS-485 (Modbus-RTU) |
+| Raspberry Pi 400 | Interfaz de usuario y visualización de datos |
 
-Archivo o carpeta	Descripción
+## Funcionamiento general
 
-Inc/	Archivos de cabecera del programa.
+El programa se ejecuta en una interrupción del temporizador **TIM2 cada 25 ms**:
 
-Src/	Archivos fuente y lógica del sistema embebido.
+| Tarea | Frecuencia |
+|---|---|
+| Lectura de IMU, filtro de Kalman y control PD | 40 Hz |
+| Control PI de velocidad y lectura de velocidad de los drivers | 20 Hz |
+| Envío de telemetría a la Raspberry Pi | 20 Hz |
 
-Startup/	Archivos de arranque del microcontrolador.
+Al encender, el robot espera el comando `inicio` de la Raspberry Pi antes de activar el control.
 
-.project y .cproject	Configuración del proyecto en STM32CubeIDE.
+## Comunicación con la Raspberry Pi
 
-STM32F446RETX_FLASH.ld y STM32F446RETX_RAM.ld	Archivos de configuración de memoria del microcontrolador.
+USART2 a 115200 baudios, un mensaje JSON por línea.
 
+**Comandos (Raspberry Pi → STM32):**
 
-Cómo abrir el proyecto
-1. Descargar el repositorio mediante Code → Download ZIP y descomprimirlo.
-2. Abrir STM32CubeIDE.
-3. Seleccionar File → Import → General → Existing Projects into Workspace.
-4. Elegir la carpeta descomprimida que contiene los archivos .project y .cproject.
-5. Importar el proyecto y verificar la configuración antes de compilarlo y programar la tarjeta STM32.
-Nota: Para compilar y ejecutar el programa, deben estar disponibles las dependencias del proyecto y las conexiones de hardware correspondientes. Este repositorio documenta el código final del sistema embebido; no constituye por sí solo una guía completa de instalación del robot.
+| Comando | Acción |
+|---|---|
+| `{"cmd":"inicio"}` | Activa el robot al arrancar |
+| `{"cmd":"arranque"}` / `{"cmd":"paro"}` | Activa o detiene los motores |
+| `{"cmd":"adelante"}` / `{"cmd":"atras"}` | Avance o retroceso |
+| `{"cmd":"izquierda"}` / `{"cmd":"derecha"}` | Giro sobre su eje |
+| `{"cmd":"centro"}` | Detiene el movimiento |
+| `{"cmd":"opcion","valor":N}` | Cambia las ganancias: 1 óptimo, 2 marginalmente estable, 3 inestable |
 
-Proyecto DINAVEX
-DINAVEX es una plataforma didáctica y experimental de dos ruedas con autoequilibrio, orientada al estudio e implementación de estrategias de control.
+**Telemetría (STM32 → Raspberry Pi):** inclinación, velocidad de cada rueda, par, ganancias del controlador, estado, voltaje de batería y modo de movimiento.
 
-Uso académico. La operación del prototipo debe realizarse bajo supervisión y con las medidas de seguridad correspondientes.
+## Estructura del repositorio
+
+| Archivo o carpeta | Descripción |
+|---|---|
+| `Src/main.c` | Programa principal, interrupción de control, comandos y telemetría |
+| `Src/control.c` | Controlador PD-PI y cambio de ganancias |
+| `Src/KalmanFilter.c` | Filtro de Kalman |
+| `Src/IMU.c`, `Src/I2C.c` | Lectura de la MPU-6050 |
+| `Src/ZLAC8015.c` | Tramas Modbus para los drivers |
+| `Src/uart.c` | UART y DMA |
+| `Src/tim.c`, `Src/adc.c`, `Src/leds_indicadores.c` | Temporizador, lectura de batería, LEDs y buzzer |
+| `Inc/robot_config.h` | **Parámetros ajustables**: ganancias, límites y velocidades |
+| `Inc/IMU_calibration.h` | Calibración de la IMU |
+| `Startup/` | Arranque del microcontrolador |
+| `.project`, `.cproject` | Configuración de STM32CubeIDE |
+| `STM32F446RETX_FLASH.ld`, `STM32F446RETX_RAM.ld` | Configuración de memoria |
+
+## Cómo abrir el proyecto
+
+1. Descargar el repositorio con **Code → Download ZIP** y descomprimirlo.
+2. Abrir **STM32CubeIDE**.
+3. Seleccionar **File → Import → General → Existing Projects into Workspace**.
+4. Elegir la carpeta que contiene `.project` y `.cproject`.
+5. Compilar con **Project → Build Project** y programar la tarjeta.
+
+> **Nota:** Para que el sistema funcione se necesitan los drivers, la IMU y la Raspberry Pi conectados. Este repositorio documenta el código del sistema embebido; no es por sí solo una guía completa de construcción del robot.
+
+## Seguridad
+
+DINAVEX es una plataforma didáctica y experimental de uso académico. La operación del prototipo debe realizarse bajo supervisión y con las medidas de seguridad correspondientes (paro de emergencia accesible y área despejada).
