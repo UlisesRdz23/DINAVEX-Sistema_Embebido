@@ -8,9 +8,10 @@
 #ifndef ZLAC8015_H_
 #define ZLAC8015_H_
 
-#include "uart.h"
 #include <stdint.h>
 #include <stdio.h>
+#include "uart.h"
+#include "robot_config.h"
 
 /*Direcciones de registros del driver*/
 #define REG_VERSION 0x2025

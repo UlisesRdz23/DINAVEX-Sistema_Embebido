@@ -8,8 +8,11 @@
 #ifndef CONTROL_H_
 #define CONTROL_H_
 
+#include <math.h>
 #include <stdint.h>
 #include <stdbool.h>
+#include "stm32f4xx.h"
+#include "robot_config.h"
 
 #define diametro_rueda 0.165f
 
@@ -43,5 +46,7 @@ bool control_5ms(Control *ctrl, float theta, float omega_p, float velocidad, boo
 
 /*Limitar variable*/
 float control_limite(float valor, float minimo, float maximo);
+
+void cambiar_ganancias(Control *ctrl, int opcion);
 
 #endif /* CONTROL_H_ */

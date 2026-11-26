@@ -5,11 +5,7 @@
  *      Author: uliss
  */
 
-
-
-#include <math.h>
 #include "control.h"
-#include "robot_config.h"
 
 /*Limitar los valores*/
 float control_limite(float valor, float minimo, float maximo){
@@ -129,4 +125,44 @@ bool control_5ms(Control *ctrl, float theta, float omega_p, float velocidad, boo
 
 	//Calculo completado
 	return true;
+}
+
+void cambiar_ganancias(Control *ctrl, int opcion){
+	float kp_e, kd_e, kp_v, ki_v;
+
+	switch(opcion){
+		case 1:
+			kp_e = KP_E;
+			kd_e = KD_E;
+			kp_v = KP_V;
+			ki_v = KI_V;
+		break;
+		case 2:
+			kp_e = KP_E_OSC;
+			kd_e = KD_E_OSC;
+			kp_v = KP_V_OSC;
+			ki_v = KI_V_OSC;
+		break;
+		case 3:
+			kp_e = KP_E_OTRO;
+			kd_e = KD_E_OTRO;
+			kp_v = KP_V_OTRO;
+			ki_v = KI_V_OTRO;
+		break;
+		default: return;
+	}
+
+	__disable_irq();
+	float aporte_i = ctrl->ki_v * ctrl->integral_v;
+	if(ki_v != 0.0f){
+		ctrl->integral_v = aporte_i / ki_v;
+	}else{
+		ctrl->integral_v = 0.0f;
+	}
+
+	ctrl->kp_e = kp_e;
+	ctrl->kd_e = kd_e;
+	ctrl->kp_v = kp_v;
+	ctrl->ki_v = ki_v;
+	__enable_irq();
 }

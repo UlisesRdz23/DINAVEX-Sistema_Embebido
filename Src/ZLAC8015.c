@@ -51,10 +51,10 @@ uint16_t calculo_CRC(uint8_t *datos, int n){
 }
 
 void ZLAC8015_Minit(int id){
-	ZLAC8015_write(id, REG_OPERATING_MODE, 4);
+	ZLAC8015_write(id, REG_OPERATING_MODE, MODE_PAR);
 	uart_printf(2, "Establecer modo par \r\n");
 	systickDelaysMS(10);
-	ZLAC8015_write(id, REG_TORQUE_SLOPE, 150);
+	ZLAC8015_write(id, REG_TORQUE_SLOPE, torque_slope);
 	uart_printf(2, "Establecer acceleracion \r\n");
 	systickDelaysMS(10);
 	ZLAC8015_write(id, REG_CONTROL_WORD, 8);

@@ -19,7 +19,6 @@
 #define ACC_SCALE_Z  1.0218f
 
 // Referencia angular del robot
-#define ANGULO_CERO  0.0f
-
+#define ANGULO_CERO  (1.25f)
 
 #endif /* IMU_CALIBRATION_H_ */

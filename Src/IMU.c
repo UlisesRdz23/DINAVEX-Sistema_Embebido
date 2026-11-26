@@ -134,5 +134,5 @@ float IMU_get_pitch(void){
 	float ay = IMU_get_ay();
 	float az = IMU_get_az();
 
-	return atan2f(-ax, sqrtf(ay*ay + az*az)) * RAD_TO_DEG;
+	return atan2f(-ax, sqrtf(ay*ay + az*az)) * RAD_TO_DEG - ANGULO_CERO;
 }

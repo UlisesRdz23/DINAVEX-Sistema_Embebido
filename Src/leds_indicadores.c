@@ -13,6 +13,11 @@
 #define buzzer				(1U<<5) //PC5
 #define LED_ROJO			(1U<<7) //PC7
 
+static void esperar_ms(uint32_t ms){
+	uint32_t t0 = DWT->CYCCNT;
+	while((DWT->CYCCNT - t0) < ms * 16000U){}
+}
+
 void leds_init(void){
 	/* 1. Enable clock access to GPIOA and GPIOB*/
 	RCC->AHB1ENR |= GPIOBEN;
@@ -42,9 +47,12 @@ void leds_indicadores(char l){
 	}
 }
 
-void secuencia_buzzer(void){
-	for(int i = 0; i<20; i++){
-		GPIOC->ODR ^= buzzer;
-		systickDelaysMS(100);
+void secuencia_buzzer(int t){
+
+	for(int i = 0; i<t; i++){
+		GPIOC->BSRR = buzzer;          // prender
+		esperar_ms(50);
+		GPIOC->BSRR = buzzer << 16;    // apagar
+		esperar_ms(50);
 	}
 }

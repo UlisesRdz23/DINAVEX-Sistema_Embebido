@@ -13,6 +13,7 @@
 
 void leds_init(void);
 void leds_indicadores(char l);
-void secuencia_buzzer(void);
+void secuencia_buzzer(int t);
+
 
 #endif /* LEDS_INDICADORES_H_ */

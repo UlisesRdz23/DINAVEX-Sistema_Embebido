@@ -31,12 +31,3 @@ void tim2_200hz_interrupt_init(void){
 	/*Enable timer2*/
 	TIM2->CR1 |= CR1_CEN;
 }
-
-//void TIM2_IRQHandler(void){
-	//if(TIM2->SR & SR_UIF){
-		/*Clear update interrupt flag*/
-		//TIM2->SR &= ~SR_UIF;
-		/*Do something*/
-		//tim2_ticks++;
-	//}
-//}

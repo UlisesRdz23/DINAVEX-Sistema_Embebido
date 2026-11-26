@@ -26,81 +26,57 @@
 #define Q_GYRO   0.003f
 #define R_ANGLE  0.5f
 #define C_0      1.0f
-#define MAX_RPM 90
 #define MAX_TAU 9
 
-#define MOTORES_HABILITADOS 0
+#define MOTORES_HABILITADOS 1
 #define ANGULO_MAX_DEG 15.0f
-#define K_TAU_A_RPM 10.0f
 
 #define ESTADO_PARO 0
 #define ESTADO_ACTIVO 1
 
 #define LINEA_MAX 128
-#define TIMEPUT_MOV_TICKS 20
-//volatile uint32_t reloj_cpu_hz = 0;
-//volatile uint32_t fuente_sysclk = 0;
-static char linea[LINEA_MAX]; //JSON armado
-static uint8_t linea_idx = 0; //Contador de caracteres
-static uint32_t tick_ultimo_mov = 0;
-static bool en_movimiento = false; // true cuando mande adelante/atras
-volatile uint8_t flag_telemetria = 0;
-static uint8_t contador_tel = 0;
 
+#define I_MAX_MA 6000
+#define TAU_MIN 0.02f
+
+#define PEND_IZQ 943.7f//952.6f
+#define FRIC_IZQ 123.7f//298.7f//9.8f
+#define PEND_DER 875.9f
+#define FRIC_DER 176.2f
+
+#define OPCION_TEL "{\"cmd\":\"opcion\",\"valor\":"
+
+/*Variables de estado del robot*/
 volatile uint8_t estado = ESTADO_PARO;
+volatile int modo_movimiento = 0;
+volatile int led_rojo = 0;
+volatile bool pedir_buzzer = false;
+static bool raspberry_conectada = false;
 
-volatile uint8_t rx_modbus1[16];
-volatile uint8_t rx_modbus2[16];
-volatile uint8_t rx_contador = 0;
-volatile uint8_t rx_completado = 0;
-volatile uint32_t tiempo_ms = 0;
-volatile uint8_t idx_rx = 0;
-volatile uint8_t vel_es = 0;
-volatile int16_t velocidad = 0;
-
-volatile uint8_t rx_escritura[16];
-volatile uint8_t *rx_destino = 0;
-static uint32_t t_fin_bus = 0;
-
-volatile int b_UART = 0;
-volatile int modo = 0;
+/*Variables de control*/
+volatile int sentido_giro = 0;
 volatile int falla_mot = 0;
-
-volatile uint8_t imu_id;
-volatile uint32_t contador = 0;
-volatile uint32_t muestras_perdidas = 0;
-volatile uint32_t tiempo_max_us = 0;
-volatile uint32_t tiempo_max_us1 = 0;
-
-volatile uint32_t volt_PA0 = 0;
-volatile uint32_t volt_PA1 = 0;
-volatile float voltaje_bateria = 0;
-
-volatile float ax, ay, az;
-volatile float gx, gy, gz;
-volatile float pitch = 0.0f;
-volatile float pitch_kalman = 0.0f;
-volatile float roll = 0.0f;
-
 volatile float velocidad_lineal = 0.0f;
 volatile bool velocidad_valida = false;
-volatile float tau_pendiente = 0.0f;
-volatile float vel1;
-volatile float vel2;
-
-int led_rojo = 0;
-
-static uint32_t ultimo = 0;
-
-int lectura_d = 0;
-
-volatile char key;
-char buf_rx[20];
-
-static char tlm[300];
-
+volatile float vel1, vel2;
 KalmanFilter filtroPitch;
 Control controlRobot;
+
+/*Variables de comunicación con drivers modbus*/
+volatile uint8_t rx_modbus1[16];
+volatile uint8_t rx_modbus2[16];
+volatile uint8_t rx_escritura[16];
+volatile uint8_t *rx_destino = 0;
+volatile uint8_t rx_contador = 0;
+volatile uint8_t rx_completado = 0;
+static uint32_t t_fin_bus = 0;
+
+/*Variables de comunicacion con las raspberry*/
+static char linea[LINEA_MAX]; //Comando recibido
+static char tlm[300]; //JSON armado
+static volatile uint8_t flag_telemetria = 0;
+static uint8_t linea_idx = 0; //Contador de caracteres
+static uint8_t contador_tel = 0;
 
 static void DWT_init(void){
 	CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
@@ -193,17 +169,16 @@ void inicializar_drivers(void){
 void inicializar_control(void){
 	//Obtener angulo inicial
 	IMU_read();
-	pitch = IMU_get_pitch();
+	float pitch = IMU_get_pitch();
 	// Inicializar filtro con angulo real inicial
 	KalmanFilter_Init(&filtroPitch, pitch);
-	pitch_kalman = filtroPitch.angle;
 	uart_printf(2, "Kalman iniciado a 40 Hz\r\n");
 	//Inicializar variables del controlador
 	control_Init(&controlRobot);
 }
 
 void calibracion(void){
-	imu_id = IMU_who_am_i();
+	uint8_t imu_id = IMU_who_am_i();
 	if(imu_id != 0x68){
 		uart_printf(2, "Error en id de la IMU \r\n");
 		while(1){}
@@ -247,14 +222,43 @@ void leer_drivers(void){
 	}
 }
 
+static int16_t par_a_corriente(float tau, float pendiente, float friccion){
+	//Par muy pequeño
+	if(fabsf(tau) < TAU_MIN){
+		return 0;
+	}
+
+	//Recta con el signo de friccion
+	float i_ma;
+	if(tau > 0.0f){
+		i_ma = pendiente * tau + friccion;
+	}else{
+		i_ma = pendiente * tau - friccion;
+	}
+
+	//Limite seguridad
+	if(i_ma > I_MAX_MA) i_ma = I_MAX_MA;
+	if(i_ma < -I_MAX_MA) i_ma = -I_MAX_MA;
+
+	//redondeo
+	return (int16_t)lroundf(i_ma);
+}
+
 void escribir_drivers(float tau, float theta){
 	if(tau > MAX_TAU) tau = MAX_TAU;
 	if(tau < -MAX_TAU) tau = -MAX_TAU;
 
 	float par_requerido = tau/2;
+	float par_giro = 0.0f;
 
-	int16_t tau2 = (int32_t)(875.9*par_requerido + 176.2);
-	int16_t tau1 = (int32_t)(952.6*par_requerido + 9.8);
+	if(sentido_giro == 1){
+		par_giro = TAU_GIRO;
+	}else if(sentido_giro == 2){
+		par_giro = -TAU_GIRO;
+	}
+
+	int16_t i_izq = par_a_corriente(par_requerido + par_giro, PEND_IZQ, FRIC_IZQ);   //Driver 1
+	int16_t i_der = par_a_corriente(par_requerido - par_giro, PEND_DER, FRIC_DER);   //Driver 2
 
 	//Seguridad del robot
 	bool caido = fabsf(theta) > ANGULO_MAX_DEG * DEG_TO_RAD;
@@ -266,8 +270,8 @@ void escribir_drivers(float tau, float theta){
 	}
 
 	if(MOTORES_HABILITADOS == 0 || caido || estado != ESTADO_ACTIVO || falla_mot >= 3){
-		tau1 = 0;
-		tau2 = 0;
+		i_izq = 0;
+		i_der = 0;
 		if(led_rojo == 0){
 			leds_indicadores('r');
 			leds_indicadores('v');
@@ -279,16 +283,17 @@ void escribir_drivers(float tau, float theta){
 			leds_indicadores('v');
 			led_rojo = 0;
 			falla_mot = 0;
+			pedir_buzzer = true;
 		}
 	}
 
-	modbus_transaccion(1, 0x06, REG_TARGET_TORQUE, (uint16_t)(tau1), rx_escritura);
-	modbus_transaccion(2, 0x06, REG_TARGET_TORQUE, (uint16_t)(-tau2), rx_escritura);
+	modbus_transaccion(1, 0x06, REG_TARGET_TORQUE, (uint16_t)(i_izq), rx_escritura);
+	modbus_transaccion(2, 0x06, REG_TARGET_TORQUE, (uint16_t)(-i_der), rx_escritura);
 }
 
 float lectura_bateria(void){
-	volt_PA1 = adc_leer_canal(ADC_CH0); // AMC_VOUTN
-	volt_PA0 = adc_leer_canal(ADC_CH1); // AMC_VOUTP
+	uint32_t volt_PA1 = adc_leer_canal(ADC_CH0); // AMC_VOUTP
+	uint32_t volt_PA0 = adc_leer_canal(ADC_CH1); // AMC_VOUTN
 
 	float v_entrada = ((float)volt_PA1 - (float)volt_PA0) * VREF_ADC / ADC_MAX;
 	return  v_entrada * FACTOR_DIVISOR;
@@ -335,14 +340,47 @@ static bool leer_linea(void){
 	return false;
 }
 
+static void fijar_velocidad(float v){
+	v = control_limite(v, -VEL_MAX_REF, VEL_MAX_REF);
+	controlRobot.v_objetivo = v;
+}
+
 static void procesar_comando(void){
 	if(!leer_linea()){
 		return; //No hay comando completo aun
 	}
+
 	if(strcmp(linea, "{\"cmd\":\"paro\"}") == 0){
 		robot_parar();
 	}else if(strcmp(linea, "{\"cmd\":\"arranque\"}") == 0){
 		if(estado == ESTADO_PARO){
+			robot_arrancar();
+		}
+	}else if(strcmp(linea, "{\"cmd\":\"centro\"}") == 0){
+		modo_movimiento = 0;
+	}else if(strcmp(linea, "{\"cmd\":\"adelante\"}") == 0){
+		if(estado == ESTADO_ACTIVO){
+			modo_movimiento = 1;
+		}
+	}else if(strcmp(linea, "{\"cmd\":\"atras\"}") == 0){
+		if(estado == ESTADO_ACTIVO){
+			modo_movimiento = 2;
+		}
+	}else if(strcmp(linea, "{\"cmd\":\"izquierda\"}") == 0){
+		if(estado == ESTADO_ACTIVO){
+			modo_movimiento = 3;
+		}
+	}else if(strcmp(linea, "{\"cmd\":\"derecha\"}") == 0){
+		if(estado == ESTADO_ACTIVO){
+			modo_movimiento = 4;
+		}
+	}else if(strncmp(linea, OPCION_TEL, sizeof(OPCION_TEL) -1) == 0){
+		int opcion = atoi(linea + sizeof(OPCION_TEL) - 1);
+		cambiar_ganancias(&controlRobot, opcion);
+	}else if(strcmp(linea, "{\"cmd\":\"inicio\"}") == 0){
+		modo_movimiento = 0;
+		if(!raspberry_conectada){
+			raspberry_conectada = true;
 			robot_arrancar();
 		}
 	}
@@ -368,10 +406,16 @@ static void telemetria(void){
 	float kd_e = controlRobot.kd_e;
 	float kp_v = controlRobot.kp_v;
 	float ki_v = controlRobot.ki_v;
-	uint8_t est = estado;
+	int est = estado;
+
+	if(led_rojo == 0){
+		est = 1;
+	}else if(led_rojo == 1){
+		est = 0;
+	}
 
 	//Bateria
-	voltaje_bateria = lectura_bateria();
+	float voltaje_bateria = lectura_bateria();
 
 	//Par por rueda
 	float par = 0.0f;
@@ -381,12 +425,12 @@ static void telemetria(void){
 
 	//Armar JASON
 	int n = snprintf(tlm, sizeof(tlm),
-			"{\"inclinacion\":%.2f,\"error\":%.2f,\"vel_izq\":%.2f,\""
-			"vel_der\":%.2f,\"par_izq\":%.2f,\"par_der\":%.2f,\"pd_kp\""
-			":%.3f,\"pd_kd\":%.3f,\"pi_kp\":%.3f,\"pi_ki\":%.3f,\"estado\""
-			":%u,\"bat_24v\":%.2f}\n",
+			"{\"inclinacion\":%.4f,\"error\":%.4f,\"vel_izq\":%.4f,\""
+			"vel_der\":%.4f,\"par_izq\":%.4f,\"par_der\":%.4f,\"pd_kp\""
+			":%.4f,\"pd_kd\":%.4f,\"pi_kp\":%.4f,\"pi_ki\":%.4f,\"estado\""
+			":%u,\"bat_24v\":%.4f,\"modo\":%d}\n",
 			inc, -inc, v_izq, v_der, par, par, kp_e, kd_e, kp_v, ki_v,
-			(unsigned)est, voltaje_bateria);
+			(unsigned)est, voltaje_bateria, modo_movimiento);
 
 	//Verificacion de error
 	if(n <= 0 || n >= (int)sizeof(tlm)){
@@ -395,6 +439,7 @@ static void telemetria(void){
 
 	//Envio por DMA
 	dma1_stream6_enviar(tlm, (uint16_t)n);
+
 }
 
 int main(){
@@ -402,22 +447,26 @@ int main(){
 	leds_init();
 	leds_indicadores('a');
 	inicializar_uarts();
+	dma1_stream6_init();
+	dma1_stream5_rx_init();
+
+	//uint32_t t0 = DWT->CYCCNT;
+	while(estado != ESTADO_ACTIVO){ //&& (DWT->CYCCNT - t0) < 20000U * 16000U
+		procesar_comando();
+	}
+
 	adc1_init();
 	I2C_init();
 	IMU_init();
-	uart_printf(2, "Antes de drivers");
 	//Inicializar drivers
 	inicializar_drivers();
-	uart_printf(2, "despues de drivers");
+	secuencia_buzzer(10);
 	calibracion();
-	secuencia_buzzer();
 	//Prioridades de interrupción
 	prioridades_de_interrupcion();
 	//Inicializar control
 	inicializar_control();
-	//|iwdg_init();
-	dma1_stream6_init();
-	dma1_stream5_rx_init();
+	iwdg_init();
 	robot_arrancar();
 	//Inicializar temporizador
 	tim2_200hz_interrupt_init();
@@ -425,6 +474,10 @@ int main(){
 	while(1){
 		procesar_comando();
 		telemetria();
+		if(pedir_buzzer){
+			pedir_buzzer = false;
+			secuencia_buzzer(5);
+		}
 	}
 }
 
@@ -465,9 +518,9 @@ void TIM2_IRQHandler(void){
 		/*Leer datos de la IMU*/
 		IMU_read();
 		/*Obtener inclinación*/
-		pitch = IMU_get_pitch();
+		float pitch = IMU_get_pitch();
 		/*Obtener velocidad angular*/
-		gy = IMU_get_gy();
+		float gy = IMU_get_gy();
 		/*Filtro de kalman*/
 		KalmanFilter_F(&filtroPitch, pitch, gy, TS_PD, Q_ANGLE, Q_GYRO, R_ANGLE, C_0);
 		/*Covertir a radianes*/
@@ -475,13 +528,11 @@ void TIM2_IRQHandler(void){
 		float omega = filtroPitch.angle_dot * DEG_TO_RAD;
 
 		/*Ejecutar controlador*/
+		float tau_pendiente = 0.0f;
 		if(control_5ms(&controlRobot, theta, omega, velocidad_lineal, velocidad_valida)){
 			/*Guardar par calculado*/
 			tau_pendiente = controlRobot.tau_real;
-		}else{
-			tau_pendiente = 0.0f;
 		}
-
 		/*Escribir en drivers*/
 		escribir_drivers(tau_pendiente, theta);
 
@@ -492,9 +543,34 @@ void TIM2_IRQHandler(void){
 
 		/*Bandera de telemetria*/
 		contador_tel++;
-		if(contador_tel >= 50){
+		if(contador_tel >= 2){
 			contador_tel = 0;
 			flag_telemetria = 1;
+
+			switch (modo_movimiento){
+				case 0:
+					fijar_velocidad(0.0f);
+					sentido_giro = 0;
+				break;
+				case 1:
+					fijar_velocidad(VEL_MAX_REF);
+					sentido_giro = 0;
+				break;
+				case 2:
+					fijar_velocidad(-VEL_MAX_REF);
+					sentido_giro = 0;
+				break;
+				case 3:
+					fijar_velocidad(0.0f);
+					sentido_giro = 2;
+				break;
+				case 4:
+					fijar_velocidad(0.0f);
+					sentido_giro = 1;
+				break;
+				default:
+				break;
+			}
 		}
 
 		IWDG->KR = 0xAAAA;   //Alimentar el watchdog
