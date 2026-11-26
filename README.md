@@ -54,17 +54,22 @@ USART2 a 115200 baudios, un mensaje JSON por línea.
 
 ## Estructura del repositorio
 
-| Archivo o carpeta | Descripción |
+| Archivo | Descripción |
 |---|---|
-| `Src/main.c` | Programa principal, interrupción de control, comandos y telemetría |
-| `Src/control.c` | Controlador PD-PI y cambio de ganancias |
-| `Src/KalmanFilter.c` | Filtro de Kalman |
-| `Src/IMU.c`, `Src/I2C.c` | Lectura de la MPU-6050 |
-| `Src/ZLAC8015.c` | Tramas Modbus para los drivers |
-| `Src/uart.c` | UART y DMA |
-| `Src/tim.c`, `Src/adc.c`, `Src/leds_indicadores.c` | Temporizador, lectura de batería, LEDs y buzzer |
-| `Inc/robot_config.h` | **Parámetros ajustables**: ganancias, límites y velocidades |
-| `Inc/IMU_calibration.h` | Calibración de la IMU |
+| `Src/main.c` | Programa principal: inicialización, espera de la Raspberry Pi, interrupción de control (TIM2), transacciones Modbus, lectura de velocidad y escritura de corriente a los drivers, conversión par → corriente, giro, estados (paro/activo), seguridad, comandos y telemetría |
+| `Src/control.c` | Controlador PD (equilibrio) y PI (velocidad) con anti-windup, rampa de referencia y cambio de ganancias |
+| `Src/KalmanFilter.c` | Filtro de Kalman para estimar el ángulo de inclinación |
+| `Src/IMU.c` | Lectura y calibración de la MPU-6050 |
+| `Src/I2C.c` | Comunicación I²C con la IMU |
+| `Src/ZLAC8015.c` | Tramas Modbus-RTU (lectura y escritura de registros) y CRC para los drivers |
+| `Src/uart.c` | USART2 (Raspberry Pi) con DMA, USART3 (RS-485) |
+| `Src/adc.c` | Lectura del ADC para medir el voltaje de la batería |
+| `Src/tim.c` | Configuración de TIM2 (interrupción cada 25 ms) |
+| `Src/leds_indicadores.c` | LEDs indicadores y buzzer |
+| `Src/systick.c` | Retardos usados durante la inicialización |
+| `Inc/robot_config.h` | **Parámetros ajustables**: ganancias, límites, velocidades y giro |
+| `Inc/IMU_calibration.h` | Valores de calibración de la IMU |
+| `Inc/` | Archivos de cabecera de cada módulo |
 | `Startup/` | Arranque del microcontrolador |
 | `.project`, `.cproject` | Configuración de STM32CubeIDE |
 | `STM32F446RETX_FLASH.ld`, `STM32F446RETX_RAM.ld` | Configuración de memoria |
